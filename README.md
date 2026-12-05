@@ -32,6 +32,12 @@ selector del LED. El archivo debe guardarse en `docs/screenshot.png`.
 - Windows 10 u 11
 - [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases)
 - Python 3.10 o superior
+
+ViGEmBus fue retirado por su autor, Nefarius: el repositorio está archivado
+desde noviembre de 2023 y ya no recibe actualizaciones
+([aviso de fin de vida](https://docs.nefarius.at/projects/ViGEm/End-of-Life/)).
+El driver instalado sigue funcionando en Windows 10 y 11, pero puede dejar de
+hacerlo en el futuro.
 - Dependencias: `python -m pip install -r requirements.txt`
 
 En Python 3.14 el `pygame` clásico no tiene wheel. Este proyecto usa
