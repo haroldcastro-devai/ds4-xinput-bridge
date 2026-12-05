@@ -8,6 +8,8 @@ gatillos por [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases). La venta
 muestra el mando en vivo, el touchpad, el giroscopio, la batería y el color de
 la barra de luz.
 
+Desarrollado por [haroldcastro-devai](https://github.com/haroldcastro-devai).
+
 ## Licencia y colaboración
 
 Este proyecto es **software libre** bajo la licencia [MIT](LICENSE).
@@ -95,3 +97,9 @@ está fijo.
 | `install.bat` | Instala las dependencias |
 | `requirements.txt` | `pygame-ce` y `vgamepad` |
 | `Image/` | Dibujo del mando e icono de la ventana |
+
+---
+
+**haroldcastro-devai**
+Desarrollador de ds4-xinput-bridge.
+https://github.com/haroldcastro-devai
