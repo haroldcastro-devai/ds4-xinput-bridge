@@ -8,6 +8,8 @@ gatillos por [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases). La venta
 muestra el mando en vivo, el touchpad, el giroscopio, la batería y el color de
 la barra de luz.
 
+![Ventana del puente DS4 -> XInput](docs/screenshot.png)
+
 Desarrollado por [haroldcastro-devai](https://github.com/haroldcastro-devai).
 
 ## Licencia y colaboración
@@ -18,6 +20,12 @@ Cualquiera puede usarlo, copiarlo y modificarlo. Las contribuciones para
 mejorar el script son bienvenidas: correcciones, soporte de más mandos, mejor
 lectura de sensores o de batería, y traducción. Abre un issue o envía un cambio
 con una descripción breve de qué mejora y cómo lo probaste.
+
+## Capturas
+
+La imagen de arriba es la ventana principal: indicadores de ViGEmBus, control y
+puente, el dibujo del DualShock 4, el touchpad, los ejes del giroscopio y el
+selector del LED. El archivo debe guardarse en `docs/screenshot.png`.
 
 ## Requisitos
 
