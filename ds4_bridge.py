@@ -4,6 +4,7 @@ Requisitos:  pip install vgamepad pygame-ce
 """
 import colorsys
 import ctypes
+import json
 import math
 import os
 
@@ -40,6 +41,42 @@ BG = "#eef1f4"
 CARD = "#ffffff"
 INK = "#1c2430"
 MUTED = "#6b7785"
+
+THEMES = {
+    "light": {
+        "bg": "#eef1f4",
+        "card": "#ffffff",
+        "ink": "#1c2430",
+        "muted": "#6b7785",
+        "line": "#d5dce3",
+        "line2": "#c5ced6",
+        "okbg": "#e7f0ff",
+        "badbg": "#fdecec",
+        "arrow": "#f4f6f8",
+        "track": "#eeeeee",
+        "hint": "#555555",
+    },
+    "dark": {
+        "bg": "#101418",
+        "card": "#1b222c",
+        "ink": "#e8eef6",
+        "muted": "#93a0ae",
+        "line": "#2c3846",
+        "line2": "#3d4b5c",
+        "okbg": "#15283a",
+        "badbg": "#3a2224",
+        "arrow": "#24303c",
+        "track": "#2a3340",
+        "hint": "#93a0ae",
+    },
+}
+COLOR_ROLE = {}
+for _palette in THEMES.values():
+    for _role, _hex in _palette.items():
+        COLOR_ROLE.setdefault(_hex.lower(), _role)
+COLOR_ROLE["#fff"] = "card"
+COLOR_ROLE["white"] = "card"
+COLOR_ROLE["#555"] = "hint"
 
 # Imagen del layout del DS4 (960x640) que se dibuja a 480x320.
 PAD_IMG_PATH = os.path.join(
@@ -93,6 +130,34 @@ PAD_POS = {
 PAD_STICK_POS = ((170, 160), (311, 160))  # centro real de cada stick
 PAD_TOUCH_RECT = (168, 36, 314, 116)      # touchpad de la imagen: 146 x 80
 PAD_TRIG_X = (22, 458)                    # barras de L2 y R2
+# Motor grande del DS4: vive dentro de la empuñadura izquierda.
+PAD_MOTOR_POS = (72, 244)
+LED_DEFAULT = (31, 111, 235)
+
+
+def led_pref_path():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "led_color.json")
+
+
+def load_led_color():
+    """Último color del LED. Si no hay preferencia, el azul de fábrica."""
+    try:
+        with open(led_pref_path(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        rgb = data["led"]
+        if len(rgb) != 3:
+            raise ValueError
+        return tuple(max(0, min(255, int(c))) for c in rgb)
+    except Exception:
+        return LED_DEFAULT
+
+
+def save_led_color(rgb):
+    try:
+        with open(led_pref_path(), "w", encoding="utf-8") as fh:
+            json.dump({"led": [int(c) for c in rgb]}, fh)
+    except Exception:
+        pass
 
 # Colores rápidos de la barra de luz del DS4.
 LED_PRESETS = (
@@ -211,11 +276,14 @@ class App:
         self.sensors_ready = False
         self.sensors_msg = "Conecta el control para leer los seis ejes"
         self._drag = None
-        self.led_color = (31, 111, 235)
+        self.led_color = load_led_color()
+        self._led_saved = self.led_color
         r, g, b = (c / 255 for c in self.led_color)
         self.led_h, self.led_s, self.led_v = colorsys.rgb_to_hsv(r, g, b)
         self._led_after = None
         self._mixer = None
+        self.theme_name = "dark"
+        self._closing = False
 
         self.build_ui()
         self.init_pad()
@@ -236,7 +304,7 @@ class App:
                 pass  # versión de vgamepad sin notificaciones
             self.pad_error = None
             self.bridge_on = True
-            self.toggle_btn.config(text="Detener puente")
+            self._paint_bridge_btn()
         except Exception as e:
             self.pad = None
             self.pad_error = str(e)
@@ -254,7 +322,7 @@ class App:
             return
         self.bridge_on = not self.bridge_on
         self.reset_pad()
-        self.toggle_btn.config(text="Detener puente" if self.bridge_on else "Iniciar puente")
+        self._paint_bridge_btn()
 
     # ---------- DS4 ----------
     @staticmethod
@@ -434,6 +502,7 @@ class App:
         p.update()
 
     def test_rumble(self):
+        self._flash_motor()
         if self.ds4 is None:
             self.set_rumble_msg("Conecta el DS4 para probar la vibración", RED)
             return
@@ -528,6 +597,8 @@ class App:
 
     # ---------- Loop ----------
     def loop(self):
+        if self._closing:
+            return
         try:
             pygame.event.pump()
             self.find_ds4()
@@ -552,7 +623,8 @@ class App:
                 self.refresh_ui()
             except Exception:
                 pass
-        self.root.after(8, self.loop)
+        if not self._closing:
+            self.root.after(8, self.loop)
 
     # ---------- UI ----------
     def build_ui(self):
@@ -595,6 +667,13 @@ class App:
                     font=("Segoe UI", 10, "bold"),
                 )
                 self.battery_lbl.pack(anchor="e")
+            if key == "bridge":
+                self.bridge_btn = tk.Canvas(
+                    card, width=36, height=36, bg=CARD,
+                    highlightthickness=0, cursor="hand2",
+                )
+                self.bridge_btn.pack(side="right", padx=(0, 8), pady=6)
+                self.bridge_btn.bind("<Button-1>", lambda _e: self.toggle_bridge())
             body = tk.Frame(card, bg=CARD, cursor="fleur")
             body.pack(side="left", fill="both", expand=True, padx=10, pady=8)
             cap = tk.Label(
@@ -605,7 +684,7 @@ class App:
             value = tk.Label(
                 body, text="Comprobando…", bg=CARD, fg=INK,
                 font=("Segoe UI", 10, "bold"), anchor="w", justify="left",
-                wraplength=108, cursor="fleur",
+                wraplength=92 if key == "bridge" else 108, cursor="fleur",
             )
             value.pack(anchor="w", pady=(2, 0))
             for w in (card, body, cap, value, accent):
@@ -614,10 +693,11 @@ class App:
             self.st[key] = (accent, value)
 
         self._build_led_select(head)
+        self._build_theme_switch(head)
 
         self.verdict = tk.Label(
             f, text="", font=("Segoe UI", 10, "bold"),
-            bg="#e7eef8", fg=BLUE, padx=12, pady=7, anchor="w",
+            bg="#e7f0ff", fg=BLUE, padx=12, pady=7, anchor="w",
         )
         self.verdict.grid(row=1, column=0, sticky="ew", pady=(10, 8))
 
@@ -633,10 +713,11 @@ class App:
         # El touchpad se dibuja sobre esta misma imagen, no en un panel aparte.
         self.touch_canvas = self.pad_canvas
         self.pad_img = self._load_pad_image()
+        self.pad_img_item = None
         if self.pad_img is not None:
-            self.pad_canvas.create_image(0, 0, image=self.pad_img, anchor="nw")
+            self.pad_img_item = self.pad_canvas.create_image(0, 0, image=self.pad_img, anchor="nw")
         self._build_pad_overlay()
-        ttk.Label(
+        self.pad_legend = ttk.Label(
             pf,
             text=(
                 "Cruz=A   Círculo=B   Cuadrado=X   Triángulo=Y   |   "
@@ -644,8 +725,9 @@ class App:
                 "PS solo se muestra"
             ),
             font=("Segoe UI", 8),
-            foreground="#555",
-        ).pack(pady=(0, 2))
+            style="Hint.TLabel",
+        )
+        self.pad_legend.pack(pady=(0, 2))
         self.touch_info = ttk.Label(
             pf, text="Sin toques", font=("Segoe UI", 9),
             wraplength=PAD_IMG_W, justify="center",
@@ -654,20 +736,159 @@ class App:
 
         self._build_axis_box(f)
 
-        af = ttk.Frame(f)
-        af.grid(row=4, column=0)
-        self.toggle_btn = ttk.Button(af, text="Iniciar puente", command=self.toggle_bridge)
-        self.toggle_btn.grid(row=0, column=0, padx=4)
-        ttk.Button(af, text="Probar vibración", command=self.test_rumble).grid(row=0, column=1, padx=4)
-
         self.rumble_msg = ttk.Label(f, text="", font=("Segoe UI", 9))
-        self.rumble_msg.grid(row=5, column=0, pady=(6, 0))
+        self.rumble_msg.grid(row=4, column=0, pady=(6, 0))
 
         tk.Label(
             f,
             text="Arrastra la barra de arriba para mover la ventana. Déjala abierta mientras juegas.",
             bg=BG, fg=MUTED, font=("Segoe UI", 9),
-        ).grid(row=6, column=0, pady=(8, 0))
+        ).grid(row=5, column=0, pady=(8, 0))
+        self.apply_theme()
+
+    def color(self, role):
+        return THEMES[self.theme_name][role]
+
+    def _build_theme_switch(self, head):
+        self.theme_holder = tk.Frame(head, bg=BG)
+        self.theme_holder.grid(row=0, column=4, sticky="ns", padx=(8, 0))
+        self.theme_canvas = tk.Canvas(
+            self.theme_holder, width=68, height=34, bg=BG,
+            highlightthickness=0, cursor="hand2",
+        )
+        self.theme_canvas.pack(expand=True)
+        self.theme_canvas.bind("<Button-1>", self._on_theme_click)
+        self.theme_holder.bind("<ButtonPress-1>", self._drag_start)
+        self.theme_holder.bind("<B1-Motion>", self._drag_move)
+
+    def _on_theme_click(self, event):
+        self.set_theme("light" if event.x < 34 else "dark")
+
+    def set_theme(self, name):
+        if name == self.theme_name:
+            return
+        self.theme_name = name
+        self.apply_theme()
+        self.refresh_ui()
+
+    def _paint_theme_switch(self):
+        c = getattr(self, "theme_canvas", None)
+        if c is None:
+            return
+        p = THEMES[self.theme_name]
+        c.configure(bg=p["bg"])
+        if getattr(self, "theme_holder", None) is not None:
+            self.theme_holder.configure(bg=p["bg"])
+        c.delete("all")
+        dark = self.theme_name == "dark"
+        self._round_rect(c, 1, 1, 67, 33, 16, fill=p["card"], outline=p["line"])
+        if dark:
+            self._round_rect(c, 34, 2, 66, 32, 15, fill=BLUE, outline=BLUE)
+            self._draw_sun(c, 18, 17, p["muted"])
+            self._draw_moon(c, 50, 17, "#ffffff", BLUE)
+        else:
+            self._round_rect(c, 2, 2, 34, 32, 15, fill=BLUE, outline=BLUE)
+            self._draw_sun(c, 18, 17, "#ffffff")
+            self._draw_moon(c, 50, 17, p["muted"], p["card"])
+
+    @staticmethod
+    def _round_rect(canvas, x1, y1, x2, y2, radius, **kwargs):
+        r = radius
+        points = [
+            x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+            x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+            x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+        ]
+        return canvas.create_polygon(points, smooth=True, **kwargs)
+
+    @staticmethod
+    def _draw_sun(canvas, x, y, color):
+        canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, outline=color)
+        for i in range(8):
+            ang = math.radians(i * 45)
+            canvas.create_line(
+                x + math.cos(ang) * 6, y + math.sin(ang) * 6,
+                x + math.cos(ang) * 9, y + math.sin(ang) * 9,
+                fill=color, width=2, capstyle="round",
+            )
+
+    @staticmethod
+    def _draw_moon(canvas, x, y, color, cut):
+        canvas.create_oval(x - 6, y - 6, x + 6, y + 6, fill=color, outline=color)
+        canvas.create_oval(x - 1, y - 8, x + 9, y + 4, fill=cut, outline=cut)
+
+    def apply_theme(self):
+        p = THEMES[self.theme_name]
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(".", background=p["bg"], foreground=p["ink"])
+        style.configure("TFrame", background=p["bg"])
+        style.configure("TLabel", background=p["bg"], foreground=p["ink"])
+        style.configure("Hint.TLabel", background=p["bg"], foreground=p["hint"])
+        style.configure(
+            "TLabelframe", background=p["bg"], foreground=p["ink"],
+            bordercolor=p["line"],
+        )
+        style.configure("TLabelframe.Label", background=p["bg"], foreground=p["muted"])
+        style.configure("TButton", background=p["card"], foreground=p["ink"])
+        style.map("TButton", background=[("active", p["line"])])
+        self._recolor(self.root)
+        if getattr(self, "pad_canvas", None) is not None:
+            self.pad_canvas.config(bg=p["card"])
+        self.pad_img = self._load_pad_image()
+        if getattr(self, "pad_img_item", None) is not None and self.pad_img is not None:
+            self.pad_canvas.itemconfig(self.pad_img_item, image=self.pad_img)
+        for item in getattr(self, "pad_trig_track", []):
+            self.pad_canvas.itemconfig(item, fill=p["track"], outline=p["muted"])
+        for item in getattr(self, "pad_trig_label", []):
+            self.pad_canvas.itemconfig(item, fill=p["muted"])
+        popup = getattr(self, "_led_popup", None)
+        if popup is not None:
+            try:
+                if popup.winfo_exists():
+                    self._recolor(popup)
+            except tk.TclError:
+                pass
+        if getattr(self, "_mixer", None) is not None and self._mixer.winfo_exists():
+            self._recolor(self._mixer)
+            for scale in getattr(self, "mix_scales", []):
+                scale.configure(bg=p["card"], troughcolor=p["track"], fg=p["ink"])
+            self._style_fields(getattr(self, "mix_fields", []))
+        self._paint_theme_switch()
+        self._paint_bridge_btn()
+
+    def _recolor(self, widget):
+        p = THEMES[self.theme_name]
+        for key in ("bg", "fg", "highlightbackground"):
+            try:
+                value = str(widget.cget(key)).lower()
+            except tk.TclError:
+                continue
+            role = COLOR_ROLE.get(value)
+            if role in p:
+                try:
+                    widget.configure(**{key: p[role]})
+                except tk.TclError:
+                    pass
+        for child in widget.winfo_children():
+            self._recolor(child)
+
+    def _style_fields(self, widgets):
+        p = THEMES[self.theme_name]
+        for widget in widgets:
+            try:
+                widget.configure(
+                    bg=p["card"], fg=p["ink"], insertbackground=p["ink"],
+                    highlightbackground=p["line"], buttonbackground=p["arrow"],
+                )
+            except tk.TclError:
+                try:
+                    widget.configure(bg=p["card"], fg=p["ink"], insertbackground=p["ink"])
+                except tk.TclError:
+                    pass
 
     def _load_pad_image(self):
         """Carga la imagen del DS4 escalada a 480x320 (con Pillow si está)."""
@@ -675,7 +896,7 @@ class App:
             from PIL import Image, ImageTk
 
             im = Image.open(PAD_IMG_PATH).convert("RGBA")
-            fondo = Image.new("RGB", im.size, (255, 255, 255))
+            fondo = Image.new("RGB", im.size, self._hex_rgb(self.color("card")))
             fondo.paste(im, mask=im.split()[3])
             im = fondo.resize((PAD_IMG_W, PAD_IMG_H), Image.LANCZOS)
             return ImageTk.PhotoImage(im)
@@ -686,6 +907,11 @@ class App:
                 return ph.subsample(2, 2)
             except Exception:
                 return None
+
+    @staticmethod
+    def _hex_rgb(value):
+        value = value.lstrip("#")
+        return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
 
     def _build_pad_overlay(self):
         c = self.pad_canvas
@@ -732,11 +958,16 @@ class App:
         # Barras de L2/R2 en las esquinas superiores.
         self.pad_trig_fill = []
         self.pad_trig_text = []
+        self.pad_trig_track = []
+        self.pad_trig_label = []
         for x, name in zip(PAD_TRIG_X, ("L2", "R2")):
-            c.create_rectangle(x - 6, 38, x + 6, 112, outline="#888", fill="#eeeeee")
+            track = c.create_rectangle(x - 6, 38, x + 6, 112, outline="#888", fill="#eeeeee")
             fill = c.create_rectangle(x - 6, 112, x + 6, 112, outline="", fill="#1f6feb")
-            c.create_text(x, 26, text=name, font=("Segoe UI", 7, "bold"), fill="#444")
-            txt = c.create_text(x, 122, text="0", font=("Segoe UI", 7), fill="#444")
+            label = c.create_text(x, 26, text=name, font=("Segoe UI", 7, "bold"), fill="#6b7785")
+            txt = c.create_text(x, 122, text="0", font=("Segoe UI", 7), fill="#6b7785")
+            self.pad_trig_track.append(track)
+            self.pad_trig_label.append(label)
+            self.pad_trig_label.append(txt)
             self.pad_trig_fill.append(fill)
             self.pad_trig_text.append(txt)
 
@@ -752,6 +983,76 @@ class App:
                 0, 0, 0, 0, fill=color, outline="white", width=1, state="hidden"
             )
             self.finger_dots.append(dot)
+
+        self._place_motor_button(c)
+
+    def _motor_photo(self, lit=False):
+        """Motor de vibración: carcasa, eje y contrapeso excéntrico."""
+        from PIL import Image, ImageDraw, ImageTk
+
+        scale = 3
+        width, height = 54 * scale, 32 * scale
+        im = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(im)
+        draw.rounded_rectangle(
+            (3 * scale, 6 * scale, 37 * scale, 28 * scale),
+            radius=7 * scale, fill=(0, 0, 0, 70),
+        )
+        draw.rounded_rectangle(
+            (1 * scale, 3 * scale, 35 * scale, 25 * scale),
+            radius=7 * scale, fill=(46, 52, 62, 255),
+        )
+        draw.rounded_rectangle(
+            (2 * scale, 4 * scale, 34 * scale, 24 * scale),
+            radius=6 * scale, outline=(226, 232, 240, 255), width=scale,
+        )
+        for i in range(4):
+            x = (8 + i * 5) * scale
+            draw.line((x, 8 * scale, x, 20 * scale), fill=(96, 106, 120, 255), width=scale)
+        draw.rectangle((33 * scale, 12 * scale, 41 * scale, 16 * scale), fill=(176, 184, 194, 255))
+        weight = (120, 186, 255, 255) if lit else (31, 111, 235, 255)
+        draw.ellipse((36 * scale, 4 * scale, 52 * scale, 22 * scale), fill=weight)
+        draw.ellipse((41 * scale, 9 * scale, 47 * scale, 17 * scale), fill=(18, 36, 72, 200))
+        im = im.resize((54, 32), Image.LANCZOS)
+        return ImageTk.PhotoImage(im)
+
+    def _place_motor_button(self, canvas):
+        self.motor_img = self._motor_photo(False)
+        self.motor_img_on = self._motor_photo(True)
+        self._motor_job = None
+        x, y = PAD_MOTOR_POS
+        self.motor_item = canvas.create_image(x, y, image=self.motor_img)
+        canvas.tag_bind(self.motor_item, "<Button-1>", lambda _e: self.test_rumble())
+        canvas.tag_bind(self.motor_item, "<Enter>", lambda _e: canvas.configure(cursor="hand2"))
+        canvas.tag_bind(self.motor_item, "<Leave>", lambda _e: canvas.configure(cursor=""))
+
+    def _flash_motor(self):
+        item = getattr(self, "motor_item", None)
+        if item is None:
+            return
+        self.pad_canvas.itemconfig(item, image=self.motor_img_on)
+        if self._motor_job is not None:
+            self.root.after_cancel(self._motor_job)
+        self._motor_job = self.root.after(
+            600, lambda: self.pad_canvas.itemconfig(item, image=self.motor_img)
+        )
+
+    def _paint_bridge_btn(self):
+        canvas = getattr(self, "bridge_btn", None)
+        if canvas is None:
+            return
+        p = THEMES[self.theme_name]
+        canvas.configure(bg=p["card"])
+        canvas.delete("all")
+        ready = self.pad is not None
+        running = ready and self.bridge_on
+        if running:
+            canvas.create_oval(2, 2, 34, 34, fill=BLUE, outline=BLUE)
+            canvas.create_rectangle(13, 13, 23, 23, fill="white", outline="white")
+        else:
+            mark = BLUE if ready else p["muted"]
+            canvas.create_oval(2, 2, 34, 34, outline=mark, width=2)
+            canvas.create_polygon(14, 11, 14, 25, 25, 18, fill=mark, outline=mark)
 
     def _update_pad(self, s):
         c = self.pad_canvas
@@ -817,12 +1118,12 @@ class App:
                 f"D{k + 1}: x={x:.2f} y={y:.2f} p={p:.2f}"
                 for k, (x, y, p) in enumerate(touches)
             )
-            color = "#333"
+            color = self.color("ink")
             if click:
                 texto += "   [CLICK]"
         else:
             texto = "Sin toques"
-            color = "#333"
+            color = self.color("ink")
             if click:
                 texto += "   [CLICK]"
         self.touch_info.config(text=texto, foreground=color)
@@ -935,6 +1236,7 @@ class App:
         tk.Frame(inner, height=4, bg=CARD).pack()
         pop.update_idletasks()
         pop.geometry(f"{width}x{inner.winfo_reqheight()}+{x}+{y}")
+        self._recolor(pop)
         self._led_popup = pop
         self.root.bind_all("<Button-1>", self._led_click_away, add="+")
         pop.bind("<Escape>", lambda e: self._close_led_menu())
@@ -1032,6 +1334,8 @@ class App:
         self.mix_hex.bind("<KeyRelease>", self._on_mix_hex)
 
         self.mix_vars = []
+        self.mix_scales = []
+        self.mix_fields = [self.mix_hex]
         for label, idx in (("R", 0), ("G", 1), ("B", 2)):
             row = tk.Frame(pad, bg=CARD)
             row.pack(fill="x", pady=2)
@@ -1044,6 +1348,7 @@ class App:
                 activebackground=BLUE, command=lambda _v, i=idx: self._on_mix_channel(),
             )
             scale.pack(side="left", padx=4)
+            self.mix_scales.append(scale)
             spin = tk.Spinbox(
                 row, from_=0, to=255, width=4, textvariable=var,
                 command=self._on_mix_channel, relief="solid", bd=1,
@@ -1051,9 +1356,17 @@ class App:
             spin.pack(side="left")
             spin.bind("<KeyRelease>", self._on_mix_channel)
             self.mix_vars.append(var)
+            self.mix_fields.append(spin)
 
         self._draw_hue_bar()
         self._redraw_mixer(push_vars=True)
+        self._recolor(win)
+        for scale in self.mix_scales:
+            scale.configure(
+                bg=self.color("card"), troughcolor=self.color("track"),
+                fg=self.color("ink"),
+            )
+        self._style_fields(self.mix_fields)
         place_top_right(win)
         return "break"
 
@@ -1190,12 +1503,19 @@ class App:
             self.led_color = tuple(max(0, min(255, int(c))) for c in color[:3])
             self._hsv_from_led()
         self._paint_led_swatch()
+        self._remember_led()
         self._led_quiet = quiet
         if quiet:
             if self._led_after is None:
                 self._led_after = self.root.after(40, self._flush_led)
             return
         self._flush_led()
+
+    def _remember_led(self):
+        if getattr(self, "_led_saved", None) == self.led_color:
+            return
+        save_led_color(self.led_color)
+        self._led_saved = self.led_color
 
     def _flush_led(self):
         self._led_after = None
@@ -1381,13 +1701,13 @@ class App:
 
         if drv_ok and ds4_ok and self.bridge_on:
             self.verdict.config(
-                text="  Listo para abrir GTA V", fg=BLUE, bg="#e7f0ff",
+                text="  Listo para abrir GTA V", fg=BLUE, bg=self.color("okbg"),
             )
         else:
             detail = "" if drv_ok else f"  {self.pad_error or ''}"
             self.verdict.config(
                 text="  Revisa los indicadores de arriba" + detail,
-                fg=RED, bg="#fdecec",
+                fg=RED, bg=self.color("badbg"),
             )
 
         s = self.state
@@ -1420,30 +1740,90 @@ class App:
             5: (100, "#1c7c45"),
         }
         if level not in shown or self.ds4 is None:
-            lbl.config(text="—", fg=MUTED)
+            lbl.config(text="—", fg=self.color("muted"))
             return
         pct, fg = shown[level]
         lbl.config(text=f"{pct}%", fg=fg)
 
     def on_close(self):
+        if self._closing:
+            return
+        self._closing = True
         try:
-            if self.pad is not None:
+            self._shutdown()
+        finally:
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
+            # pythonw no tiene consola: si queda un hilo nativo (SDL o ViGEm)
+            # el proceso seguiría en segundo plano. Esto lo termina siempre.
+            os._exit(0)
+
+    def _shutdown(self):
+        try:
+            for job in self.root.tk.call("after", "info"):
                 try:
-                    self.pad.unregister_notification()
+                    self.root.after_cancel(job)
                 except Exception:
                     pass
-            self.reset_pad()
-            self.drop_ds4()
-            try:
-                controller.quit()
-            except Exception:
-                pass
-            try:
-                pygame.quit()
-            except Exception:
-                pass
-        finally:
-            self.root.destroy()
+        except Exception:
+            pass
+        self._release_ds4()
+        self._release_virtual_pad()
+        try:
+            controller.quit()
+        except Exception:
+            pass
+        try:
+            pygame.quit()
+        except Exception:
+            pass
+
+    def _release_ds4(self):
+        c = self.ds4
+        self.ds4 = None
+        if c is None:
+            return
+        try:
+            c.rumble(0, 0, 0)
+        except Exception:
+            pass
+        try:
+            # Apaga la barra. El color elegido sigue en led_color.json.
+            c.set_led((0, 0, 0))
+        except Exception:
+            pass
+        try:
+            c.quit()
+        except Exception:
+            pass
+
+    def _release_virtual_pad(self):
+        pad = self.pad
+        self.pad = None
+        self.bridge_on = False
+        if pad is None:
+            return
+        try:
+            pad.unregister_notification()
+        except Exception:
+            pass
+        try:
+            pad.reset()
+            pad.update()
+        except Exception:
+            pass
+        try:
+            pad.cmp_func = None
+            pad.__del__()
+        except Exception:
+            pass
+        try:
+            # El recolector no debe liberar otra vez el mismo dispositivo.
+            pad.__class__.__del__ = lambda _self: None
+        except Exception:
+            pass
 
 
 def hide_console():

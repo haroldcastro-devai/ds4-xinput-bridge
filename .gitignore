@@ -9,6 +9,7 @@ app.err.log
 app.out.log
 app.pid
 *.log
+led_color.json
 
 # PNG de depuración en la raíz. No afecta a Image/ ni a docs/.
 /_*.png
