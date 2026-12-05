@@ -83,10 +83,12 @@ está fijo.
 
 ## Pruebas
 
-- `_functional_test.py`: comprueba por XInput los botones, sticks y gatillos del mando virtual.
-- `_selftest.py ds4_bridge`: arranca la ventana unos segundos y reporta excepciones de Tk.
-- `_rumble_integration_test.py`: comprueba que la vibración del mando virtual llega al callback.
-- `_touch_integration_test.py`: comprueba el touchpad con un DS4 virtual. No debe haber un DS4 físico conectado, porque la app toma el primero que encuentra.
+Desde la raíz del repositorio:
+
+- `python tests/functional_test.py`: comprueba por XInput los botones, sticks y gatillos del mando virtual.
+- `python tests/selftest.py ds4_bridge`: arranca la ventana unos segundos y reporta excepciones de Tk.
+- `python tests/rumble_integration_test.py`: comprueba que la vibración del mando virtual llega al callback.
+- `python tests/touch_integration_test.py`: comprueba el touchpad con un DS4 virtual. No debe haber un DS4 físico conectado, porque la app toma el primero que encuentra.
 
 ## Estructura
 
@@ -96,6 +98,7 @@ está fijo.
 | `run.bat` | Arranque sin consola |
 | `install.bat` | Instala las dependencias |
 | `requirements.txt` | `pygame-ce` y `vgamepad` |
+| `tests/` | Pruebas de XInput, de la ventana, de vibración y del touchpad |
 | `Image/` | Dibujo del mando e icono de la ventana |
 
 ---
