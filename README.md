@@ -109,6 +109,16 @@ Desde la raíz del repositorio:
 | `tests/` | Pruebas de XInput, de la ventana, de vibración y del touchpad |
 | `Image/` | Dibujo del mando e icono de la ventana |
 
+## Créditos
+
+- Imagen del mando (`Image/Dualshock_4_Layout.svg.png`): PNG derivado de
+  [Dualshock 4 Layout.svg](https://commons.wikimedia.org/wiki/File:Dualshock_4_Layout.svg),
+  obra de **Tokyoship**, publicada en Wikimedia Commons bajo
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+  Atribución: Tokyoship, Wikimedia Commons.
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus), de Nefarius: driver que crea el mando virtual.
+- [vgamepad](https://github.com/yannbouteiller/vgamepad): biblioteca de Python que habla con ese driver.
+
 ---
 
 **haroldcastro-devai**
